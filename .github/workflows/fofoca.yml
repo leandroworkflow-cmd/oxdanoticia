@@ -1,0 +1,36 @@
+name: Fofoca dos famosos
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'   # a cada 30 minutos
+  workflow_dispatch:
+
+concurrency:
+  group: fofoca
+  cancel-in-progress: false
+
+jobs:
+  rodar-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Instalar dependências
+        working-directory: ./bot
+        run: npm install
+
+      - name: Rodar bot de fofoca (RSS + Groq + Supabase)
+        working-directory: ./bot
+        env:
+          MODO: fofoca
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+        run: node rss-para-supabase.js
