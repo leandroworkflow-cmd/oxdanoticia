@@ -57,6 +57,8 @@ const FEEDS = [
 
 // Quantas notícias cada categoria deve manter sempre disponíveis pro leitor
 const ALVO_POR_CATEGORIA = 7;
+// Notícias ficam no acervo por quantos dias (sempre sobram ao menos ALVO_POR_CATEGORIA por categoria)
+const DIAS_RETENCAO = 30;
 // Quantas tenta salvar por feed numa rodada "normal" (categoria já cheia)
 const SALVOS_POR_FEED_NORMAL = 2;
 // Quantas tenta salvar por feed numa rodada de "preenchimento" (categoria abaixo da meta)
@@ -214,13 +216,13 @@ function criarSlug(titulo) {
 }
 
 function autorAleatorio() {
-  return AUTORES[Math.floor(Math.random() * AUTORES.length)];
+  return 'Redação O X da Notícia';
 }
 
 // ─── GROQ COM RETRY ──────────────────────────────────────────────────────────
 async function gerarComGroq(titulo, conteudo, categoria, tentativa = 1) {
   const MAX = 3;
-  const prompt = `Jornalista do O X da Notícia. Reescreva em português brasileiro, 600-900 palavras. Sem citar fontes. Sem subtítulos de Introdução/Conclusão. Use ## e ###. Formato EXATO:\nTITULO: [título]\nCONTEUDO:\n[texto]\n\nCategoria: ${categoria}\nTítulo: ${titulo}\nTexto: ${conteudo.substring(0,500)}`;
+  const prompt = `Jornalista do O X da Notícia. Escreva uma matéria em português brasileiro, 400-600 palavras, com texto próprio. Use apenas os fatos do texto-base: não invente nomes, números, datas ou declarações. Sem subtítulos de Introdução/Conclusão. Use ## e ###. Formato EXATO:\nTITULO: [título]\nCONTEUDO:\n[texto]\n\nCategoria: ${categoria}\nTítulo: ${titulo}\nTexto: ${conteudo.substring(0,2500)}`;
 
   return new Promise((resolve) => {
     let done = false;
@@ -302,7 +304,7 @@ async function gerarComGroq(titulo, conteudo, categoria, tentativa = 1) {
 
           finish({
             titulo: titulo2.replace(/\*\*/g,'').trim(),
-            html: html + '\n<p>— <strong>' + autorAleatorio() + '</strong> | O X da Notícia</p>'
+            html: html
           });
         } catch(e) {
           console.log('  ❌ Parse erro: ' + e.message);
@@ -334,7 +336,7 @@ async function jaExiste(link) {
   } catch { return false; }
 }
 
-async function salvar(item, categoria) {
+async function salvar(item, categoria, nomeFonte = 'fonte original') {
   const link = item.link || item.guid || '';
   if (!link) return false;
   if (await jaExiste(link)) { console.log('  ⏭  Já existe'); return false; }
@@ -372,6 +374,9 @@ async function salvar(item, categoria) {
   if (!resultado) { groqFalhas++; console.log('  ❌ Groq falhou'); return false; }
   if (resultado.html.length < 1500) { console.log('  ❌ Conteúdo muito curto'); return false; }
 
+  const linkSeguro = String(link).replace(/"/g, '%22');
+  resultado.html += '\n<p><em>Fonte: <a href="' + linkSeguro + '" target="_blank" rel="noopener nofollow">' + nomeFonte + '</a>. Texto produzido pela redação do O X da Notícia com auxílio de inteligência artificial, a partir de informações publicadas pela fonte.</em></p>'
+    + '\n<p>— <strong>' + autorAleatorio() + '</strong> | O X da Notícia</p>';
   const slug = criarSlug(resultado.titulo);
   const { error } = await db.from(TABELA).insert({
     titulo:     resultado.titulo,
@@ -418,7 +423,7 @@ async function processar(feed, limiteSalvos = SALVOS_POR_FEED_NORMAL) {
       if (tentados >= maxTentativas) break;
       tentados++;
 
-      if (await salvar(item, feed.categoria)) {
+      if (await salvar(item, feed.categoria, feed.nome)) {
         salvos++;
         if (salvos < limiteSalvos) {
           console.log('  ⏳ 8s...');
@@ -485,22 +490,23 @@ async function rodar() {
 }
 
 async function limparAntigas() {
-  const MIN_POR_CATEGORIA = ALVO_POR_CATEGORIA;
+  const corte = new Date(Date.now() - DIAS_RETENCAO * 86400000);
   const categorias = [...new Set(FEEDS.map(f => f.categoria))];
   for (const cat of categorias) {
     try {
+      // data da 7ª notícia mais recente: nunca apaga as 7 mais novas
       const { data, error } = await db.from(TABELA)
-        .select('id')
-        .eq('categoria', cat)
-        .order('criado_em', { ascending: false });
+        .select('criado_em').eq('categoria', cat)
+        .order('criado_em', { ascending: false })
+        .range(ALVO_POR_CATEGORIA - 1, ALVO_POR_CATEGORIA - 1);
       if (error) throw error;
-      if (data && data.length > MIN_POR_CATEGORIA) {
-        const idsParaRemover = data.slice(MIN_POR_CATEGORIA).map(n => n.id);
-        await db.from(TABELA).delete().in('id', idsParaRemover);
-        console.log(`🧹 ${cat}: removidas ${idsParaRemover.length}, mantidas ${MIN_POR_CATEGORIA} mais recentes`);
-      } else {
-        console.log(`🧹 ${cat}: ${data ? data.length : 0} notícia(s) no total, nada a remover`);
-      }
+      if (!data || !data.length) { console.log(`🧹 ${cat}: poucas notícias, nada a remover`); continue; }
+      const setima = new Date(data[0].criado_em);
+      const limite = (setima < corte ? setima : corte).toISOString();
+      const { error: e2, count } = await db.from(TABELA)
+        .delete({ count: 'exact' }).eq('categoria', cat).lt('criado_em', limite);
+      if (e2) throw e2;
+      console.log(`🧹 ${cat}: removidas ${count || 0} com mais de ${DIAS_RETENCAO} dias`);
     } catch (e) {
       console.error(`  ⚠️ Erro ao limpar categoria ${cat}:`, e.message);
     }
