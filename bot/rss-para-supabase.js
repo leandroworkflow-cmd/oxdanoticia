@@ -61,7 +61,10 @@ const FEEDS_GERAL = [
 
 // Feeds de famosos (para adicionar mais fontes, inclua o nome aqui e o feed em FEEDS_GERAL)
 const NOMES_FOFOCA = ['Hugo Gloss', 'CARAS Brasil', 'Purepeople'];
-const FEEDS = MODO === 'fofoca' ? FEEDS_GERAL.filter(f => NOMES_FOFOCA.includes(f.nome)) : FEEDS_GERAL;
+const CATEGORIA_FOFOCA = 'Quentes do dia';
+const FEEDS = MODO === 'fofoca'
+  ? FEEDS_GERAL.filter(f => NOMES_FOFOCA.includes(f.nome)).map(f => ({ ...f, categoria: CATEGORIA_FOFOCA }))
+  : FEEDS_GERAL;
 
 // Quantas notícias cada categoria deve manter sempre disponíveis pro leitor
 const ALVO_POR_CATEGORIA = 7;
