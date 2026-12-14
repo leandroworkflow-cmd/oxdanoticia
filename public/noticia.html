@@ -402,32 +402,14 @@ const { createClient } = supabase;
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const AUTORES_BIO = {
-  'Lionor VS2':           { bio: 'Jornalista sênior com mais de 10 anos de experiência em cobertura política e econômica. Especialista em análise de conjuntura nacional.', genero: 'M', cor: '#C0392B' },
-  'Carlos Mendonca':      { bio: 'Repórter de economia e mercado financeiro. Formado em Jornalismo, cobre o setor há 8 anos.', genero: 'M', cor: '#2980B9' },
-  'Ana Paula Figueiredo': { bio: 'Editora de política e relações institucionais. Atuou em grandes veículos nacionais antes de integrar o O X da Notícia.', genero: 'F', cor: '#8E44AD' },
-  'Roberto Dias':         { bio: 'Correspondente e analista de cenário internacional. Especialista em geopolítica e relações exteriores.', genero: 'M', cor: '#16A085' },
-  'Mariana Souza':        { bio: 'Jornalista cultural e de entretenimento. Cobre cinema, música e comportamento com olhar crítico e aprofundado.', genero: 'F', cor: '#D35400' },
-  'Felipe Cardoso':       { bio: 'Repórter de tecnologia e inovação. Acompanha startups, inteligência artificial e o universo digital.', genero: 'M', cor: '#27AE60' },
-  'Juliana Moreira':      { bio: 'Jornalista esportiva com passagem pela cobertura de Copa do Mundo e Jogos Olímpicos.', genero: 'F', cor: '#E91E63' },
-  'Redação O X da Notícia':     { bio: 'Equipe de jornalismo do O X da Notícia, comprometida com informação rápida, precisa e de qualidade.', genero: 'N', cor: '#E8171F' },
-  'Escritor Lecao':       { bio: 'Escritor apaixonado por literatura, cultura e pelo poder transformador da informação.', genero: 'M', cor: '#C0392B' },
-  'Redação O X da Notícia':     { bio: 'Equipe de jornalismo do O X da Notícia, comprometida com informação rápida, precisa e de qualidade.', genero: 'N', cor: '#E8171F' },
-  'Carlos Mendonça':      { bio: 'Repórter de economia e mercado financeiro. Cobre o setor há 8 anos.', genero: 'M', cor: '#2980B9' }
+  'Redação O X da Notícia': { bio: 'Matérias produzidas pela redação do O X da Notícia com auxílio de inteligência artificial, a partir de informações publicadas pelas fontes citadas ao final de cada texto.', genero: 'N', cor: '#C4170C' },
+  'Escritor Lecao': { bio: 'Escritor apaixonado por literatura, cultura e pelo poder transformador da informação.', genero: 'M', cor: '#C0392B' }
 };
 
 // Mapa de fotos dos autores
 const FOTOS_AUTORES = {
-  'Lionor VS2':           'autor-lionor.jpeg',
-  'Carlos Mendonca':      'autor-carlos.jpeg',
-  'Carlos Mendonça':      'autor-carlos.jpeg',
-  'Ana Paula Figueiredo': 'autor-ana.jpeg',
-  'Roberto Dias':         'autor-roberto.jpeg',
-  'Mariana Souza':        'autor-mariana.jpeg',
-  'Felipe Cardoso':       'autor-felipe.jpeg',
-  'Juliana Moreira':      'autor-juliana.jpeg',
-  'Redação O X da Notícia':     'autor-redacao.jpeg',
-  'Redação O X da Notícia':     'autor-redacao.jpeg',
-  'Escritor Lecao':       'autor-lecao.jpeg'
+  'Redação O X da Notícia': 'autor-redacao.jpeg',
+  'Escritor Lecao': 'autor-lecao.jpeg'
 };
 
 function gerarAvatarSVG(genero, cor, autor) {
@@ -532,7 +514,7 @@ function renderAuthorBio(autor) {
     <div class="author-bio-avatar" style="background:none;padding:0;">${svgAvatar}</div>
     <div class="author-bio-info">
       <h4>${autor}</h4>
-      <span>Jornalista | O X da Notícia</span>
+      <span>${autor === 'Escritor Lecao' ? 'Escritor' : 'Redação'} | O X da Notícia</span>
       <p>${bio.bio}</p>
     </div>`;
 }
@@ -609,6 +591,7 @@ async function carregarNoticia() {
 
     // Corpo — HTML ou texto
     let corpo = data.conteudo || '';
+    corpo = corpo.replace(/—\s*<strong>([^<]+)<\/strong>/g, (m, n) => '— <strong>' + normalizarAutor(n.trim()) + '</strong>');
     corpo = corpo.replace(/\*\*/g, '');
     const isHTML = corpo.includes('<p>') || corpo.includes('<h2>');
     if (isHTML) {
@@ -639,7 +622,10 @@ async function carregarNoticia() {
   } catch(err) { mostrarErro(); }
 }
 
-function extrairAutor(conteudo, categoria) {
+const AUTORES_VALIDOS = ['Redação O X da Notícia', 'Escritor Lecao'];
+function normalizarAutor(n) { return AUTORES_VALIDOS.includes(n) ? n : 'Redação O X da Notícia'; }
+function extrairAutor(conteudo, categoria) { return normalizarAutor(extrairAutorBruto(conteudo, categoria)); }
+function extrairAutorBruto(conteudo, categoria) {
   if (categoria === 'Literatura') return 'Escritor Lecao';
   if (!conteudo) return 'Redação O X da Notícia';
   const match = conteudo.match(/—\s*<strong>([^<]+)<\/strong>/);
