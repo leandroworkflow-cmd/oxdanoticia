@@ -8,6 +8,10 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const GROQ_KEY = process.env.GROQ_KEY;
 const TABELA = 'hora';
+// MODO=fofoca roda só os feeds de famosos, com regras mais rígidas. Padrão: geral.
+const MODO = process.env.MODO || 'geral';
+const SENSIVEL = /(menor de idade|crian[çc]a|adolescente|morre|morte|faleceu|suic[ií]d|abuso|estupro|nudes?|v[ií]deo [ií]ntimo|vazamento de|doen[çc]a|c[âa]ncer|internad[oa])/i;
+let FONTE_ATUAL = '';
 
 if (!SUPABASE_URL || !SUPABASE_KEY || !GROQ_KEY) {
   console.error('❌ Faltam variáveis de ambiente: SUPABASE_URL, SUPABASE_KEY ou GROQ_KEY.');
@@ -38,7 +42,7 @@ const parser = new Parser({
   }
 });
 
-const FEEDS = [
+const FEEDS_GERAL = [
   { nome: 'Jovem Pan',       url: 'https://jovempan.com.br/feed',                             categoria: 'Brasil'         },
   { nome: 'Folha SP',        url: 'https://feeds.folha.uol.com.br/folha/brasil/rss091.xml',   categoria: 'Brasil'         },
   { nome: 'Carta Capital',   url: 'https://www.cartacapital.com.br/feed/',                    categoria: 'Politica'       },
@@ -55,12 +59,16 @@ const FEEDS = [
   { nome: 'Tecmundo',        url: 'https://rss.tecmundo.com.br/feed',                         categoria: 'Tecnologia'     },
 ];
 
+// Feeds de famosos (para adicionar mais fontes, inclua o nome aqui e o feed em FEEDS_GERAL)
+const NOMES_FOFOCA = ['Hugo Gloss', 'CARAS Brasil', 'Purepeople'];
+const FEEDS = MODO === 'fofoca' ? FEEDS_GERAL.filter(f => NOMES_FOFOCA.includes(f.nome)) : FEEDS_GERAL;
+
 // Quantas notícias cada categoria deve manter sempre disponíveis pro leitor
 const ALVO_POR_CATEGORIA = 7;
 // Notícias ficam no acervo por quantos dias (sempre sobram ao menos ALVO_POR_CATEGORIA por categoria)
 const DIAS_RETENCAO = 30;
 // Quantas tenta salvar por feed numa rodada "normal" (categoria já cheia)
-const SALVOS_POR_FEED_NORMAL = 2;
+const SALVOS_POR_FEED_NORMAL = MODO === 'fofoca' ? 1 : 2;
 // Quantas tenta salvar por feed numa rodada de "preenchimento" (categoria abaixo da meta)
 const SALVOS_POR_FEED_BACKFILL = 4;
 
@@ -222,7 +230,8 @@ function autorAleatorio() {
 // ─── GROQ COM RETRY ──────────────────────────────────────────────────────────
 async function gerarComGroq(titulo, conteudo, categoria, tentativa = 1) {
   const MAX = 3;
-  const prompt = `Jornalista do O X da Notícia. Escreva uma matéria em português brasileiro, 400-600 palavras, com texto próprio. Use apenas os fatos do texto-base: não invente nomes, números, datas ou declarações. Sem subtítulos de Introdução/Conclusão. Use ## e ###. Formato EXATO:\nTITULO: [título]\nCONTEUDO:\n[texto]\n\nCategoria: ${categoria}\nTítulo: ${titulo}\nTexto: ${conteudo.substring(0,2500)}`;
+  const regrasFofoca = MODO === 'fofoca' ? ` Tom informativo e sem sensacionalismo. Atribua tudo à fonte ("segundo ${FONTE_ATUAL}"). Nunca afirme como fato boatos, relacionamentos, brigas ou acusações não confirmadas: use "segundo" ou "de acordo com". Não invente nada.` : '';
+  const prompt = `Jornalista do O X da Notícia. Escreva uma matéria em português brasileiro, 400-600 palavras, com texto próprio. Use apenas os fatos do texto-base: não invente nomes, números, datas ou declarações. Sem subtítulos de Introdução/Conclusão. Use ## e ###.${regrasFofoca} Formato EXATO:\nTITULO: [título]\nCONTEUDO:\n[texto]\n\nCategoria: ${categoria}\nTítulo: ${titulo}\nTexto: ${conteudo.substring(0,2500)}`;
 
   return new Promise((resolve) => {
     let done = false;
@@ -345,6 +354,9 @@ async function salvar(item, categoria, nomeFonte = 'fonte original') {
   if (!tituloOriginal) return false;
   const conteudoOriginal = limparHTML(item['content:encoded'] || item.content || item.summary || '');
 
+  FONTE_ATUAL = nomeFonte;
+  if (MODO === 'fofoca' && SENSIVEL.test(tituloOriginal + ' ' + conteudoOriginal.substring(0, 600))) { console.log('  ⏭  Tema sensível, pulando'); return false; }
+
   // ── Imagem ──
   const imgRss = extrairImagem(item);
   let imagem = null;
@@ -461,7 +473,7 @@ async function contarPorCategoria() {
 // ─── PRINCIPAL ────────────────────────────────────────────────────────────────
 async function rodar() {
   console.log('\n========================================');
-  console.log('O X da Notícia - RSS + Groq IA v4.2');
+  console.log('O X da Notícia - RSS + Groq IA v4.2 [modo: ' + MODO + ']');
   console.log(new Date().toLocaleString('pt-BR'));
   console.log('========================================');
 
