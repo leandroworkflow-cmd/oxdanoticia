@@ -16,6 +16,7 @@ if (!SUPABASE_URL || !SUPABASE_KEY || !GROQ_KEY) {
 }
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+let groqFalhas = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -368,7 +369,7 @@ async function salvar(item, categoria) {
   console.log(`  Gerando: ${tituloOriginal.substring(0,60)}...`);
 
   const resultado = await gerarComGroq(tituloOriginal, conteudoOriginal, categoria);
-  if (!resultado) { console.log('  ❌ Groq falhou'); return false; }
+  if (!resultado) { groqFalhas++; console.log('  ❌ Groq falhou'); return false; }
   if (resultado.html.length < 1500) { console.log('  ❌ Conteúdo muito curto'); return false; }
 
   const slug = criarSlug(resultado.titulo);
@@ -460,6 +461,8 @@ async function rodar() {
   console.log('========================================');
 
   const contagem = await contarPorCategoria();
+  const contagemInicial = { ...contagem };
+  let totalPublicado = 0;
   console.log('📊 Contagem atual por categoria:', contagem);
 
   for (const feed of FEEDS) {
@@ -471,12 +474,14 @@ async function rodar() {
 
     const salvos = await processar(feed, limite);
     contagem[feed.categoria] = atual + salvos;
+    totalPublicado += salvos;
 
     console.log('  ⏳ 5s próximo feed...');
     await sleep(5000);
   }
 
   console.log('\n✅ Ciclo finalizado!\n');
+  return Object.values(contagemInicial).length ? totalPublicado : 0;
 }
 
 async function limparAntigas() {
@@ -503,9 +508,13 @@ async function limparAntigas() {
 }
 
 async function main() {
-  await rodar();
+  const total = await rodar();
   await limparAntigas();
   console.log('🏁 Execução concluída.');
+  if (total === 0 && groqFalhas > 0) {
+    console.error(`❌ ALERTA: nenhuma notícia publicada e o Groq falhou ${groqFalhas}x. Verifique o modelo/chave da Groq.`);
+    process.exit(1);
+  }
 }
 
 main()
