@@ -232,9 +232,10 @@ async function gerarComGroq(titulo, conteudo, categoria, tentativa = 1) {
     }, 35000);
 
     const body = JSON.stringify({
-      model: 'llama-3.1-8b-instant',
+      model: 'openai/gpt-oss-20b',
+      reasoning_effort: 'low',
       messages: [{ role: 'user', content: prompt }],
-      max_tokens: 1500,
+      max_tokens: 4000,
       temperature: 0.72
     });
 
